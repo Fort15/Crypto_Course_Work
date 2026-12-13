@@ -10,25 +10,24 @@ public class CipherContext
     private readonly CipherMode _mode;
     private readonly PaddingMode _padding;
     private readonly byte[]? _iv;
-    private readonly object[] _extraParams;
     private byte[]? _state;
     private byte[]? _statePrevPlain;
     private long _blocksProcessed;
 
-    public CipherContext(ISymmetricCipher cipher, byte[] key, CipherMode mode, PaddingMode padding, byte[]? iv = null, params object[] extraParams)
+    public CipherContext(ISymmetricCipher cipher, byte[] key, CipherMode mode, PaddingMode padding, byte[]? iv = null)
     {
         _cipher = cipher ?? throw new ArgumentNullException(nameof(cipher));
         if (key == null) throw new ArgumentNullException(nameof(key));
-        _cipher.SetKey(key);
+        if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+        if (!Enum.IsDefined(padding)) throw new ArgumentOutOfRangeException(nameof(padding));
+        if (RequiresIv(mode) && iv == null) throw new ArgumentException($"{mode} требует IV");
+        if (iv != null && iv.Length != _cipher.BlockSize) throw new ArgumentException("Некорректная длина IV");
 
         _mode = mode;
         _padding = padding;
-        _iv = iv;
-        _extraParams = extraParams ?? Array.Empty<object>();
+        _iv = (byte[]?)iv?.Clone();
 
-        if (RequiresIv(mode) && iv == null) throw new ArgumentException($"{mode} требует IV");
-        if (iv != null && iv.Length != _cipher.BlockSize)
-            throw new ArgumentException($"IV должен быть длиной {_cipher.BlockSize} байт, а не {iv.Length}");
+        _cipher.SetKey(key);
     }
 
     private static bool RequiresIv(CipherMode mode) => mode != CipherMode.ECB;
@@ -83,53 +82,11 @@ public class CipherContext
 
     public void Encrypt(string inputPath, string outputPath)
     {
-        if (inputPath == null) throw new ArgumentNullException(nameof(inputPath));
-        if (outputPath == null) throw new ArgumentNullException(nameof(outputPath));
-
-        int blockSize = _cipher.BlockSize;
-        int bufferSize = blockSize * 4096;
-
-        ResetState();
-
         using var input = new FileStream(inputPath, FileMode.Open, FileAccess.Read);
         using var output = new FileStream(outputPath, FileMode.Create, FileAccess.Write);
-
-        byte[] buffer = new byte[bufferSize];
-        long fileLength = input.Length;
-        long totalRead = 0;
-
-        while (totalRead < fileLength)
-        {
-            int toRead = (int)Math.Min(bufferSize, fileLength - totalRead);
-            int read = input.Read(buffer, 0, toRead);
-            if (read == 0) break;
-            totalRead += read;
-
-            bool isLast = totalRead == fileLength;
-
-            if (!isLast)
-            {
-                byte[] chunk = new byte[read];
-                Buffer.BlockCopy(buffer, 0, chunk, 0, read);
-                byte[] enc = EncryptChunk(chunk);
-                output.Write(enc);
-            }
-            else
-            {
-                byte[] chunk = new byte[read];
-                Buffer.BlockCopy(buffer, 0, chunk, 0, read);
-                byte[] padded = Padding.Add(chunk, blockSize, _padding);
-                byte[] enc = EncryptChunk(padded);
-                output.Write(enc);
-            }
-        }
-
-        if (fileLength == 0)
-        {
-            byte[] padded = Padding.Add(Array.Empty<byte>(), blockSize, _padding);
-            output.Write(EncryptChunk(padded));
-        }
+        Encrypt(input, output);
     }
+
     private byte[] EncryptChunk(byte[] data)
     {
         return _mode switch
@@ -147,47 +104,9 @@ public class CipherContext
 
     public void Decrypt(string inputPath, string outputPath)
     {
-        if (inputPath == null) throw new ArgumentNullException(nameof(inputPath));
-        if (outputPath == null) throw new ArgumentNullException(nameof(outputPath));
-
-        int blockSize = _cipher.BlockSize;
-        int bufferSize = blockSize * 4096;
-
-        ResetState();
-
         using var input = new FileStream(inputPath, FileMode.Open, FileAccess.Read);
         using var output = new FileStream(outputPath, FileMode.Create, FileAccess.Write);
-
-        byte[] buffer = new byte[bufferSize];
-        long fileLength = input.Length;
-        long totalRead = 0;
-
-        if (fileLength == 0 || fileLength % blockSize != 0)
-            throw new ArgumentException("Длина шифротекста должна быть кратна блоку");
-
-        while (totalRead < fileLength)
-        {
-            int toRead = (int)Math.Min(bufferSize, fileLength - totalRead);
-            int read = input.Read(buffer, 0, toRead);
-            if (read == 0) break;
-            totalRead += read;
-
-            bool isLast = totalRead == fileLength;
-
-            byte[] chunk = new byte[read];
-            Buffer.BlockCopy(buffer, 0, chunk, 0, read);
-            byte[] dec = DecryptChunk(chunk);
-
-            if (!isLast)
-            {
-                output.Write(dec);
-            }
-            else
-            {
-                byte[] unpadded = Padding.Remove(dec, blockSize, _padding);
-                output.Write(unpadded);
-            }
-        }
+        Decrypt(input, output);
     }
 
     private byte[] DecryptChunk(byte[] data)
@@ -336,7 +255,7 @@ public class CipherContext
 
         Parallel.For(0, blockCount, i =>
         {
-            byte[] counter = ComputeCounter(iv, delta, (int)_blocksProcessed + i);
+            byte[] counter = ComputeCounter(iv, delta, _blocksProcessed + i);
             byte[] block = new byte[blockSize];
             Buffer.BlockCopy(padded, i * blockSize, block, 0, blockSize);
 
@@ -362,7 +281,7 @@ public class CipherContext
 
         Parallel.For(0, blockCount, i =>
         {
-            byte[] counter = ComputeCounter(iv, delta, (int)_blocksProcessed + i);
+            byte[] counter = ComputeCounter(iv, delta, _blocksProcessed + i);
             byte[] block = new byte[blockSize];
             Buffer.BlockCopy(padded, i * blockSize, block, 0, blockSize);
 
@@ -375,7 +294,7 @@ public class CipherContext
         return result;
     }
 
-    private static byte[] ComputeCounter(byte[] iv, byte[] delta, int index)
+    private static byte[] ComputeCounter(byte[] iv, byte[] delta, long index)
     {
         byte[] counter = (byte[])iv.Clone();
         if (index == 0) return counter;
@@ -383,18 +302,18 @@ public class CipherContext
         int deltaLen = delta.Length;
         int offset = counter.Length - deltaLen;
 
-        ulong carry = 0;
+        UInt128 carry = 0;
         for (int j = deltaLen - 1; j >= 0; j--)
         {
-            ulong prod = (ulong)delta[j] * (ulong)index + carry + counter[offset + j];
-            counter[offset + j] = (byte)prod;
+            UInt128 prod =  (UInt128)delta[j] * (ulong)index + carry + counter[offset + j];
+            counter[offset + j] = (byte)(prod & 0xFF);
             carry = prod >> 8;
         }
 
         for (int j = offset - 1; j >= 0 && carry > 0; j--)
         {
-            ulong prod = carry + counter[j];
-            counter[j] = (byte)prod;
+            UInt128 prod = carry + counter[j];
+            counter[j] = (byte)(prod & 0xFF);
             carry = prod >> 8;
         }
 
@@ -441,7 +360,7 @@ public class CipherContext
             Buffer.BlockCopy(msg, 0, result, i * blockSize, blockSize);
         });
 
-        _state = data[(data.Length - blockSize)..];
+        if (blockCount > 0) _state = data[(data.Length - blockSize)..];
         return result;
     }
 
@@ -497,7 +416,7 @@ public class CipherContext
             Buffer.BlockCopy(msg, 0, result, i * blockSize, blockSize);
         });
 
-        _state = data[(data.Length - blockSize)..];
+        if (blockCount > 0) _state = data[(data.Length - blockSize)..];
         return result;
     }
 
@@ -557,5 +476,95 @@ public class CipherContext
     public Task DecryptAsync(string inputPath, string outputPath)
     {
         return Task.Run(() => Decrypt(inputPath, outputPath));
+    }
+
+
+    public void Encrypt(Stream input, Stream output)
+    {
+        int blockSize = _cipher.BlockSize;
+        int bufferSize = blockSize * 4096;
+
+        ResetState();
+
+        long remaining = input.Length - input.Position;
+
+        do
+        {
+            int count = (int)Math.Min(bufferSize, remaining);
+            byte[] chunk = new byte[count];
+            input.ReadExactly(chunk);
+            remaining -= count;
+
+            if (remaining == 0)
+            {
+                chunk = Padding.Add(chunk, blockSize, _padding);
+            }
+
+            byte[] encrypted = EncryptChunk(chunk);
+
+            output.Write(encrypted);
+
+        } while (remaining > 0);
+    }
+
+    public void Decrypt(Stream input, Stream output, long? originalLength = null)
+    {
+        int blockSize = _cipher.BlockSize;
+        int bufferSize = blockSize * 4096;
+
+        ResetState();
+
+        long fileLength = input.Length - input.Position;
+        long remaining = fileLength;
+
+        if (fileLength % blockSize != 0)
+            throw new InvalidDataException("Invalid ciphertext length.");
+
+        if (fileLength == 0 && _padding != PaddingMode.Zeros)
+            throw new InvalidDataException("Ciphertext is empty.");
+
+        if (originalLength.HasValue)
+        {
+            long length = originalLength.Value;
+
+            if (length < 0 || length > fileLength)
+                throw new InvalidDataException("Invalid original length.");
+
+            long padLen = blockSize - length % blockSize;
+
+            if (_padding == PaddingMode.Zeros && padLen == blockSize)
+                padLen = 0;
+
+            if (fileLength - length != padLen)
+                throw new InvalidDataException("Invalid file length.");
+        }
+
+        while (remaining > 0)
+        {
+            int count = (int)Math.Min(bufferSize, remaining);
+            byte[] chunk = new byte[count];
+            input.ReadExactly(chunk);
+            remaining -= count;
+
+            byte[] decrypted = DecryptChunk(chunk);
+
+            if (remaining == 0)
+            {
+                if (_padding == PaddingMode.Zeros && originalLength.HasValue)
+                {
+                    long paddingLength = fileLength - originalLength.Value;
+                    decrypted = decrypted[..(decrypted.Length - (int)paddingLength)];
+                }
+                else
+                {
+                    decrypted = Padding.Remove(decrypted, blockSize, _padding);
+
+                    if (originalLength.HasValue && fileLength - count + decrypted.Length != originalLength.Value)
+                        throw new InvalidDataException("Invalid file length.");
+                }
+            }
+
+            output.Write(decrypted);
+        }
     }
 }

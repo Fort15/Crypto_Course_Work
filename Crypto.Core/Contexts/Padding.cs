@@ -5,7 +5,7 @@ public static class Padding
     public static byte[] Add(byte[] data, int blockSize, PaddingMode mode)
     {
         if (data == null) throw new ArgumentNullException(nameof(data));
-        if (blockSize <= 0) throw new ArgumentOutOfRangeException(nameof(blockSize));
+        if (blockSize <= 0 || blockSize > 255) throw new ArgumentOutOfRangeException(nameof(blockSize));
 
         int padLen = blockSize - (data.Length % blockSize);
 
@@ -30,9 +30,7 @@ public static class Padding
                 break;
 
             case PaddingMode.ISO10126:
-                var rng = new Random();
-                for (int i = 0; i < padLen - 1; i++)
-                    result[data.Length + i] = (byte)rng.Next(256);
+                System.Security.Cryptography.RandomNumberGenerator.Fill(result.AsSpan(data.Length, padLen - 1));
                 result[result.Length - 1] = (byte)padLen;
                 break;
 
@@ -45,8 +43,23 @@ public static class Padding
 
     public static byte[] Remove(byte[] data, int blockSize, PaddingMode mode)
     {
-        if (data == null) throw new ArgumentNullException(nameof(data));
-        if (data.Length == 0) throw new ArgumentException("Пустая дата");
+        if (data == null)
+            throw new ArgumentNullException(nameof(data));
+
+        if (blockSize <= 0 || blockSize > 255)
+            throw new ArgumentOutOfRangeException(nameof(blockSize));
+
+        if (data.Length % blockSize != 0)
+            throw new ArgumentException("Некорректная длина данных");
+
+        if (data.Length == 0)
+        {
+            if (mode == PaddingMode.Zeros)
+                return Array.Empty<byte>();
+
+            throw new ArgumentException("Данные пусты");
+        }
+
 
         switch (mode)
         {
@@ -73,7 +86,32 @@ public static class Padding
     private static byte[] RemoveByLastByte(byte[] data, int blockSize, PaddingMode mode)
     {
         int padLen = data[data.Length - 1];
-        if (padLen < 1 || padLen > blockSize) throw new ArgumentException($"Некорректная длина набивки {padLen}");
-        return data[..(data.Length - padLen)];
+
+        if (padLen < 1 || padLen > blockSize || padLen > data.Length)
+        {
+            throw new ArgumentException("Некорректная длина набивки");
+        }
+
+        int start = data.Length - padLen;
+
+        if (mode == PaddingMode.PKCS7)
+        {
+            for (int i = start; i < data.Length; i++)
+            {
+                if (data[i] != padLen)
+                    throw new ArgumentException("Некорректная набивка PKCS7");
+            }
+        }
+
+        if (mode == PaddingMode.ANSIX923)
+        {
+            for (int i = start; i < data.Length - 1; i++)
+            {
+                if (data[i] != 0)
+                    throw new ArgumentException("Некорректная набивка ANSI X.923");
+            }
+        }
+
+        return data[..start];
     }
 }
