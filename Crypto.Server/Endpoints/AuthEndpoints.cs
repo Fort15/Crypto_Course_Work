@@ -1,7 +1,6 @@
 using Crypto.Server.Contracts;
 using Crypto.Server.Data;
 using Crypto.Server.Services;
-using Microsoft.Win32;
 using Crypto.Server.Models;
 
 namespace Crypto.Server.Endpoints;

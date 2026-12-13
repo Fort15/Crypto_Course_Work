@@ -42,3 +42,7 @@ GET {{host}}/api/auth/me
 ### Запрос с токеном
 GET {{host}}/api/auth/me
 Authorization: Bearer 
+
+### Получение списка файлов
+GET {{host}}/api/files
+Authorization: Bearer REPLACE_WITH_TOKEN

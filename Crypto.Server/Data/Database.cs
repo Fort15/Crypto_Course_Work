@@ -54,6 +54,19 @@ public class Database
                 FOREIGN KEY (UserId) REFERENCES Users(Id) ON DELETE CASCADE
             );
 
+            CREATE TABLE IF NOT EXISTS Files
+            (
+                Id TEXT PRIMARY KEY NOT NULL,
+                UserId INTEGER NOT NULL,
+                Name TEXT NOT NULL,
+                Size INTEGER NOT NULL CHECK (Size >= 0),
+
+                FOREIGN KEY (UserId) REFERENCES Users(Id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS IX_Files_UserId_Name_Id
+                ON Files(UserId, Name, Id);
+
             CREATE INDEX IF NOT EXISTS IX_Sessions_ExpiresAt
                 ON Sessions(ExpiresAt);
             """;
