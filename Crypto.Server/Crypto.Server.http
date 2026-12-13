@@ -1,0 +1,44 @@
+@host = https://localhost:7255
+
+### Регистрация пользователя
+POST {{host}}/api/auth/register
+Content-Type: application/json
+
+{
+    "login": "max",
+    "password": "TestPassword123!"
+}
+
+### Проверка некорректного пароля
+POST {{host}}/api/auth/register
+Content-Type: application/json
+
+{
+    "login": "alex",
+    "password": "123"
+}
+
+### Успешная авторизация
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+    "login": "max",
+    "password": "TestPassword123!"
+}
+
+### Авторизация с неверным паролем
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+    "login": "max",
+    "password": "WrongPassword123!"
+}
+
+### Запрос без токена
+GET {{host}}/api/auth/me
+
+### Запрос с токеном
+GET {{host}}/api/auth/me
+Authorization: Bearer 
