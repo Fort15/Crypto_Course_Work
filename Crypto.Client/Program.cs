@@ -8,9 +8,46 @@ using Crypto.Core.Files;
 
 using RandomNumberGenerator = System.Security.Cryptography.RandomNumberGenerator;
 
+const long maxUploadSize = 100L * 1024 * 1024;
+
+string tempRoot = Path.Combine(Path.GetTempPath(), "CryptoCourseWork.Client");
+
+Directory.CreateDirectory(tempRoot);
+
+string lockPath = Path.Combine(tempRoot, "client.lock");
+
+FileStream clientLock;
+
+try
+{
+    clientLock = new FileStream(
+        lockPath,
+        FileMode.OpenOrCreate,
+        FileAccess.ReadWrite,
+        FileShare.None);
+}
+catch (IOException)
+{
+    Console.WriteLine("Cannot lock client storage. Another client may be running.");
+    return;
+}
+
+using var heldLock = clientLock;
+
+CleanupTempDirectories(tempRoot);
+
+string serverUrl = Environment.GetEnvironmentVariable("CRYPTO_SERVER_URL") ?? "https://localhost:7255";
+
+if (!Uri.TryCreate(serverUrl, UriKind.Absolute, out Uri? serverUri) || serverUri.Scheme != Uri.UriSchemeHttps)
+{
+    Console.WriteLine("Invalid server URL.");
+    return;
+}
+
 using var httpClient = new HttpClient
 {
-    BaseAddress = new Uri("https://localhost:7255")
+    BaseAddress = serverUri,
+    Timeout = TimeSpan.FromMinutes(5)
 };
 
 var api = new ApiClient(httpClient);
@@ -96,11 +133,11 @@ while (true)
                     break;
 
                 case "4":
-                    await UploadFileAsync(api);
+                    await UploadFileAsync(api, tempRoot);
                     break;
 
                 case "5":
-                    await DownloadFileAsync(api);
+                    await DownloadFileAsync(api, tempRoot);
                     break;
 
                 case "6":
@@ -117,9 +154,12 @@ while (true)
     {
         if (ex.StatusCode == HttpStatusCode.Unauthorized)
         {
-            api.Logout();
+            if (api.IsLoggedIn)
+                Console.WriteLine("Session expired or invalid.");
+            else
+                Console.WriteLine("Wrong login or password.");
 
-            Console.WriteLine("Invalid credentials or expired session.");
+            api.Logout();
         }
         else if (ex.StatusCode == HttpStatusCode.NotFound)
         {
@@ -130,7 +170,7 @@ while (true)
             Console.WriteLine(ex.Message);
         }
     }
-    catch (TaskCanceledException)
+    catch (OperationCanceledException)
     {
         Console.WriteLine("Request timed out or was canceled.");
     }
@@ -343,7 +383,7 @@ static byte[] ReadEncryptionKey()
     throw new ArgumentException("Invalid option.");
 }
 
-static async Task UploadFileAsync(ApiClient api)
+static async Task UploadFileAsync(ApiClient api, string tempRoot)
 {
     Console.Write("Enter file path: ");
 
@@ -363,9 +403,26 @@ static async Task UploadFileAsync(ApiClient api)
 
     PaddingMode padding = SelectEnum<PaddingMode>("Select padding:");
 
+    long originalLength = new FileInfo(inputPath).Length;
+
+    const int blockSize = 16;
+
+    long paddingLength = blockSize - originalLength % blockSize;
+
+    if (padding == PaddingMode.Zeros && paddingLength == blockSize)
+    {
+        paddingLength = 0;
+    }
+
+    if (originalLength > maxUploadSize - EncryptedFileHeader.HeaderSize - paddingLength)
+    {
+        Console.WriteLine($"Encrypted file exceeds {maxUploadSize} MiB.");
+        return;
+    }
+
     byte[] key = ReadEncryptionKey();
 
-    DirectoryInfo tempDirectory = Directory.CreateTempSubdirectory("crypto-");
+    DirectoryInfo tempDirectory = CreateOperationDirectory(tempRoot);
 
     string encryptedPath = Path.Combine(tempDirectory.FullName, "encrypted.enc");
 
@@ -427,7 +484,7 @@ static byte[] ReadDecryptionKey()
     return Convert.FromHexString(hex);
 }
 
-static async Task DownloadFileAsync(ApiClient api)
+static async Task DownloadFileAsync(ApiClient api, string tempRoot)
 {
     Console.Write("Enter file ID: ");
     string id = (Console.ReadLine() ?? "").Trim();
@@ -450,7 +507,7 @@ static async Task DownloadFileAsync(ApiClient api)
 
     byte[] key = ReadDecryptionKey();
 
-    DirectoryInfo tempDirectory = Directory.CreateTempSubdirectory("crypto-");
+    DirectoryInfo tempDirectory = CreateOperationDirectory(tempRoot);
 
     string encryptedPath = Path.Combine(tempDirectory.FullName, "encrypted.enc");
     string decryptedPath = Path.Combine(tempDirectory.FullName, "decrypted.tmp");
@@ -531,4 +588,36 @@ static async Task DeleteFileAsync(ApiClient api)
     await api.DeleteAsync(id);
 
     Console.WriteLine("File deleted successfully.");
+}
+
+static void CleanupTempDirectories(string tempRoot)
+{
+    foreach (string directory in Directory.EnumerateDirectories(tempRoot))
+    {
+        string name = Path.GetFileName(directory);
+
+        if (!Guid.TryParseExact(name, "N", out _))
+            continue;
+
+        try
+        {
+            Directory.Delete(directory, true);
+        }
+        catch (IOException ex)
+        {
+            Console.WriteLine(
+                $"Temporary cleanup failed: {ex.Message}");
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            Console.WriteLine(
+                $"Temporary cleanup failed: {ex.Message}");
+        }
+    }
+}
+
+static DirectoryInfo CreateOperationDirectory(string tempRoot)
+{
+    string path = Path.Combine(tempRoot, Guid.NewGuid().ToString("N"));
+    return Directory.CreateDirectory(path);
 }

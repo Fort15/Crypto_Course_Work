@@ -59,14 +59,23 @@ public static class FileEndpoints
 
         string name = request.Query["name"].ToString();
 
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 255 ||
-            name.Contains('/') || name.Contains('\\') ||
-            name.Any(char.IsControl) || name == "." || name == "..")
+        if (!IsValidFileName(name))
         {
             return Results.BadRequest(new
             {
                 message = "Invalid file name."
             });
+        }
+
+        const long maxUploadSize = 100L * 1024 * 1024;
+
+        if (request.ContentLength > maxUploadSize)
+        {
+            return Results.Json(new
+            {
+                message = $"Encrypted file exceeds {maxUploadSize} MiB."
+            },
+            statusCode: StatusCodes.Status413PayloadTooLarge);
         }
 
         StoredFile file = await files.UploadAsync(
@@ -113,5 +122,26 @@ public static class FileEndpoints
             return Results.NotFound();
 
         return Results.NoContent();
+    }
+
+    private static bool IsValidFileName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 255 || name.IndexOfAny("<>:\"/\\|?*".ToCharArray()) >= 0 ||
+            name.Any(char.IsControl) || name.EndsWith('.') || name.EndsWith(' '))
+        {
+            return false;
+        }
+
+        string stem = name.Split('.')[0].TrimEnd().ToUpperInvariant();
+
+        if (stem is "CON" or "PRN" or "AUX" or "NUL")
+            return false;
+
+        if (stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && "123456789¹²³".Contains(stem[3]))
+        {
+            return false;
+        }
+
+        return true;
     }
 }

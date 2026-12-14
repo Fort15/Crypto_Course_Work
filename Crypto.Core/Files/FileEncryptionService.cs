@@ -41,18 +41,29 @@ public static class FileEncryptionService
 
     public static void Encrypt(string inputPath, string outputPath, byte[] key, CipherAlgorithm algorithm, CipherMode mode, PaddingMode padding)
     {
-        using var input = new FileStream(inputPath, FileMode.Open, FileAccess.Read);
+        using var input = new FileStream(
+            inputPath,
+            FileMode.Open,
+            FileAccess.Read);
 
         byte[] iv = GenerateIV(mode);
+
         var header = new EncryptedFileHeader(algorithm, mode, padding, input.Length, iv);
+
         var cipher = CreateCipher(algorithm);
 
-        var context = new CipherContext(cipher, key, mode, padding, mode == CipherMode.ECB ? null : iv);
+        var context = new CipherContext(
+            cipher,
+            key,
+            mode,
+            padding,
+            mode == CipherMode.ECB ? null : iv);
 
-        using var output = new FileStream(outputPath, FileMode.CreateNew, FileAccess.Write);
-
-        header.Write(output);
-        context.Encrypt(input, output);
+        WriteNewFile(outputPath, output =>
+        {
+            header.Write(output);
+            context.Encrypt(input, output);
+        });
     }
 
     public static void Decrypt(string inputPath, string outputPath, byte[] key)
@@ -70,8 +81,41 @@ public static class FileEncryptionService
             header.Padding,
             header.Mode == CipherMode.ECB ? null : header.IV);
 
-        using var output = new FileStream(outputPath, FileMode.CreateNew, FileAccess.Write);
+        WriteNewFile(outputPath, output =>
+        {
+            context.Decrypt(
+                input, output, header.OriginalLength);
+        });
+    }
 
-        context.Decrypt(input, output, header.OriginalLength);
+    private static void WriteNewFile(string outputPath, Action<FileStream> write)
+    {
+        var output = new FileStream(
+            outputPath,
+            FileMode.CreateNew,
+            FileAccess.Write);
+
+        try
+        {
+            using (output)
+            {
+                write(output);
+            }
+        }
+        catch
+        {
+            try
+            {
+                File.Delete(outputPath);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+
+            throw;
+        }
     }
 }

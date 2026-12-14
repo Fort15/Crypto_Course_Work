@@ -18,9 +18,23 @@ builder.Services.AddSingleton<FileService>();
 
 var app = builder.Build();
 
+string lockPath = Path.Combine(
+    builder.Environment.ContentRootPath,
+    "App_Data",
+    "storage.lock");
+
+using var storageLock = new FileStream(
+    lockPath,
+    FileMode.OpenOrCreate,
+    FileAccess.ReadWrite,
+    FileShare.None);
+
 var database = app.Services.GetRequiredService<Database>();
 
 database.Initialize();
+
+var fileService = app.Services.GetRequiredService<FileService>();
+fileService.RecoverStorage();
 
 app.UseHttpsRedirection();
 

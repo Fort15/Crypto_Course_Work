@@ -28,14 +28,16 @@ public class FileService
 
         Directory.CreateDirectory(userDirectory);
 
+        string partPath = Path.Combine(userDirectory, id + ".part");
         string filePath = Path.Combine(userDirectory, id + ".enc");
 
         bool created = false;
+        bool moved = false;
 
         try
         {
             await using (var output = new FileStream(
-                filePath,
+                partPath,
                 FileMode.CreateNew,
                 FileAccess.Write,
                 FileShare.None,
@@ -46,6 +48,11 @@ public class FileService
 
                 await input.CopyToAsync(output, cancellationToken);
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            File.Move(partPath, filePath);
+            moved = true;
 
             var file = new StoredFile
             {
@@ -61,8 +68,22 @@ public class FileService
         }
         catch
         {
-            if (created)
-                File.Delete(filePath);
+            try
+            {
+                if (moved)
+                {
+                    if (_repository.Find(userId, id) == null)
+                        File.Delete(filePath);
+                }
+                else if (created)
+                {
+                    File.Delete(partPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Upload cleanup failed: {ex.Message}");
+            }
 
             throw;
         }
@@ -125,8 +146,83 @@ public class FileService
         return _repository.Delete(userId, id);
     }
 
+    public void RecoverStorage()
+    {
+        RemoveOrphanFiles();
+        RemoveMissingFileRecords();
+    }
+
     private string GetFilePath(StoredFile file)
     {
         return Path.Combine(_storagePath, file.UserId.ToString(), file.Id + ".enc");
+    }
+
+    private void RemoveOrphanFiles()
+    {
+        foreach (string directory in Directory.EnumerateDirectories(_storagePath))
+        {
+            string directoryName = Path.GetFileName(directory);
+
+            if (!long.TryParse(directoryName, out long userId) || userId <= 0 || directoryName != userId.ToString())
+                continue;
+
+            foreach (string path in Directory.EnumerateFiles(directory))
+            {
+                string id = Path.GetFileNameWithoutExtension(path);
+
+                if (!Guid.TryParseExact(id, "N", out Guid guid) || id != guid.ToString("N"))
+                    continue;
+
+                string extension = Path.GetExtension(path);
+
+                if (extension == ".part")
+                {
+                    File.Delete(path);
+                    continue;
+                }
+
+                if (extension == ".enc" && _repository.Find(userId, id) == null)
+                    File.Delete(path);
+            }
+        }
+    }
+
+    private void RemoveMissingFileRecords()
+    {
+        string afterId = "";
+        const int batchSize = 100;
+
+        while (true)
+        {
+            List<StoredFile> files = _repository.GetBatch(afterId, batchSize);
+
+            if (files.Count == 0)
+                break;
+
+            foreach (StoredFile file in files)
+            {
+                string path = GetFilePath(file);
+
+                try
+                {
+                    FileAttributes attributes = File.GetAttributes(path);
+
+                    if ((attributes & FileAttributes.Directory) != 0)
+                    {
+                        throw new IOException("Expected a file, found a directory.");
+                    }
+                }
+                catch (FileNotFoundException)
+                {
+                    _repository.Delete(file.UserId, file.Id);
+                }
+                catch (DirectoryNotFoundException)
+                {
+                    _repository.Delete(file.UserId, file.Id);
+                }
+            }
+
+            afterId = files[files.Count - 1].Id;
+        }
     }
 }

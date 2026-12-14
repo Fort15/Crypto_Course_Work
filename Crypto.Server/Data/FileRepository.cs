@@ -107,4 +107,39 @@ public class FileRepository
 
         return command.ExecuteNonQuery() == 1;
     }
+
+    public List<StoredFile> GetBatch(string afterId, int limit)
+    {
+        using var connection = _database.OpenConnection();
+
+        using var command = connection.CreateCommand();
+
+        command.CommandText = """
+        SELECT Id, UserId, Name, Size
+        FROM Files
+        WHERE Id > $afterId
+        ORDER BY Id
+        LIMIT $limit;
+        """;
+
+        command.Parameters.AddWithValue("$afterId", afterId);
+        command.Parameters.AddWithValue("$limit", limit);
+
+        using var reader = command.ExecuteReader();
+
+        var files = new List<StoredFile>();
+
+        while (reader.Read())
+        {
+            files.Add(new StoredFile
+            {
+                Id = reader.GetString(0),
+                UserId = reader.GetInt64(1),
+                Name = reader.GetString(2),
+                Size = reader.GetInt64(3)
+            });
+        }
+
+        return files;
+    }
 }

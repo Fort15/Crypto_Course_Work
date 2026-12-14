@@ -112,9 +112,13 @@ public class ApiClient
 
     public async Task<string> DownloadAsync(string id, string outputPath)
     {
-        using var response = await _client.GetAsync($"/api/files/{Uri.EscapeDataString(id)}", HttpCompletionOption.ResponseHeadersRead);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
 
-        await CheckResponseAsync(response);
+        CancellationToken token = cts.Token;
+
+        using var response = await _client.GetAsync($"/api/files/{Uri.EscapeDataString(id)}", HttpCompletionOption.ResponseHeadersRead, token);
+
+        await CheckResponseAsync(response, token);
 
         var disposition = response.Content.Headers.ContentDisposition;
 
@@ -123,7 +127,7 @@ public class ApiClient
         if (string.IsNullOrWhiteSpace(name) || !name.EndsWith(".enc", StringComparison.Ordinal))
             throw new InvalidDataException("Invalid file name.");
 
-        using var input = await response.Content.ReadAsStreamAsync();
+        using var input = await response.Content.ReadAsStreamAsync(token);
 
         await using var output = new FileStream(
             outputPath,
@@ -133,7 +137,7 @@ public class ApiClient
             65536,
             useAsync: true);
 
-        await input.CopyToAsync(output);
+        await input.CopyToAsync(output, token);
 
         return name[..^4];
     }
@@ -145,7 +149,7 @@ public class ApiClient
         await CheckResponseAsync(response);
     }
 
-    private static async Task CheckResponseAsync(HttpResponseMessage response)
+    private static async Task CheckResponseAsync(HttpResponseMessage response, CancellationToken cancellationToken = default)
     {
         if (response.IsSuccessStatusCode)
             return;
@@ -154,7 +158,7 @@ public class ApiClient
 
         try
         {
-            ErrorResponse? error = await response.Content.ReadFromJsonAsync<ErrorResponse>();
+            ErrorResponse? error = await response.Content.ReadFromJsonAsync<ErrorResponse>(cancellationToken: cancellationToken);
 
             if (!string.IsNullOrWhiteSpace(error?.Message))
                 message = error.Message;

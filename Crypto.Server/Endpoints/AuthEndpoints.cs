@@ -60,10 +60,7 @@ public static class AuthEndpoints
         if (login == null || login.Length < 3 || login.Length > 32 ||
             password == null || password.Length < 15 || password.Length > 128)
         {
-            return Results.BadRequest(new
-            {
-                message = "Invalid login or password format."
-            });
+            return Results.Unauthorized();
         }
 
         User? user = users.FindByLogin(login);

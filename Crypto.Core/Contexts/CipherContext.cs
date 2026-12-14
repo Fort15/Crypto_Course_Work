@@ -58,24 +58,28 @@ public class CipherContext
         };
     }
 
-    public void Decrypt(byte[] data, out byte[] result) 
+    public void Decrypt(byte[] data, out byte[] result, long? originalLength = null)
     {
-        if (data == null) throw new ArgumentNullException(nameof(data));
+        if (data == null)
+            throw new ArgumentNullException(nameof(data));
+
+        if (originalLength.HasValue)
+        {
+            using var input = new MemoryStream(data);
+            using var output = new MemoryStream();
+
+            Decrypt(input, output, originalLength);
+
+            result = output.ToArray();
+            return;
+        }
+
         if (data.Length % _cipher.BlockSize != 0)
             throw new ArgumentException($"Длина данных {data.Length} не кратна размеру блока {_cipher.BlockSize}");
+
         ResetState();
 
-        byte[] decrypted = _mode switch
-        {
-            CipherMode.ECB => DecryptEcb(data),
-            CipherMode.CBC => DecryptCbc(data),
-            CipherMode.PCBC => DecryptPcbc(data),
-            CipherMode.CFB => DecryptCfb(data),
-            CipherMode.OFB => DecryptOfb(data),
-            CipherMode.CTR => DecryptCtr(data),
-            CipherMode.RandomDelta => DecryptRd(data),
-            _ => throw new NotSupportedException()
-        };
+        byte[] decrypted = DecryptChunk(data);
 
         result = Padding.Remove(decrypted, _cipher.BlockSize, _padding);
     }
@@ -102,11 +106,19 @@ public class CipherContext
         };
     }
 
-    public void Decrypt(string inputPath, string outputPath)
+    public void Decrypt(string inputPath, string outputPath, long? originalLength = null)
     {
-        using var input = new FileStream(inputPath, FileMode.Open, FileAccess.Read);
-        using var output = new FileStream(outputPath, FileMode.Create, FileAccess.Write);
-        Decrypt(input, output);
+        using var input = new FileStream(
+            inputPath,
+            FileMode.Open,
+            FileAccess.Read);
+
+        using var output = new FileStream(
+            outputPath,
+            FileMode.Create,
+            FileAccess.Write);
+
+        Decrypt(input, output, originalLength);
     }
 
     private byte[] DecryptChunk(byte[] data)
@@ -459,11 +471,11 @@ public class CipherContext
         });
     }
 
-    public Task<byte[]> DecryptAsync(byte[] data)
+    public Task<byte[]> DecryptAsync(byte[] data, long? originalLength = null)
     {
         return Task.Run(() =>
         {
-            Decrypt(data, out byte[] result);
+            Decrypt(data, out byte[] result, originalLength);
             return result;
         });
     }
@@ -473,9 +485,9 @@ public class CipherContext
         return Task.Run(() => Encrypt(inputPath, outputPath));
     }
 
-    public Task DecryptAsync(string inputPath, string outputPath)
+    public Task DecryptAsync(string inputPath, string outputPath, long? originalLength = null)
     {
-        return Task.Run(() => Decrypt(inputPath, outputPath));
+        return Task.Run(() => Decrypt(inputPath, outputPath, originalLength));
     }
 
 
