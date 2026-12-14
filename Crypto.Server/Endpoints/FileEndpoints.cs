@@ -67,13 +67,14 @@ public static class FileEndpoints
             });
         }
 
-        const long maxUploadSize = 100L * 1024 * 1024;
+        const int maxUploadSizeMiB = 100;
+        const long maxUploadSize = maxUploadSizeMiB * 1024L * 1024;
 
         if (request.ContentLength > maxUploadSize)
         {
             return Results.Json(new
             {
-                message = $"Encrypted file exceeds {maxUploadSize} MiB."
+                message = $"Encrypted file exceeds {maxUploadSizeMiB} MiB."
             },
             statusCode: StatusCodes.Status413PayloadTooLarge);
         }

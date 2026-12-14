@@ -8,7 +8,8 @@ using Crypto.Core.Files;
 
 using RandomNumberGenerator = System.Security.Cryptography.RandomNumberGenerator;
 
-const long maxUploadSize = 100L * 1024 * 1024;
+const int maxUploadSizeMiB = 100;
+const long maxUploadSize = maxUploadSizeMiB * 1024L * 1024;
 
 string tempRoot = Path.Combine(Path.GetTempPath(), "CryptoCourseWork.Client");
 
@@ -416,7 +417,7 @@ static async Task UploadFileAsync(ApiClient api, string tempRoot)
 
     if (originalLength > maxUploadSize - EncryptedFileHeader.HeaderSize - paddingLength)
     {
-        Console.WriteLine($"Encrypted file exceeds {maxUploadSize} MiB.");
+        Console.WriteLine($"Encrypted file exceeds {maxUploadSizeMiB} MiB.");
         return;
     }
 
@@ -437,8 +438,6 @@ static async Task UploadFileAsync(ApiClient api, string tempRoot)
             algorithm,
             mode,
             padding);
-
-        const long maxUploadSize = 100L * 1024 * 1024;
 
         if (new FileInfo(encryptedPath).Length > maxUploadSize)
         {
