@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Crypto.Tests", "Crypto.Test
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Crypto.Server", "Crypto.Server\Crypto.Server.csproj", "{71BFCCA8-EB9D-4B1C-8C9E-8B8859E5FCC1}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Crypto.Client", "Crypto.Client\Crypto.Client.csproj", "{DEBA5E3D-EDDF-45D3-AF7E-C4AE83A958C7}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -27,6 +29,10 @@ Global
 		{71BFCCA8-EB9D-4B1C-8C9E-8B8859E5FCC1}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{71BFCCA8-EB9D-4B1C-8C9E-8B8859E5FCC1}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{71BFCCA8-EB9D-4B1C-8C9E-8B8859E5FCC1}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DEBA5E3D-EDDF-45D3-AF7E-C4AE83A958C7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DEBA5E3D-EDDF-45D3-AF7E-C4AE83A958C7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DEBA5E3D-EDDF-45D3-AF7E-C4AE83A958C7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DEBA5E3D-EDDF-45D3-AF7E-C4AE83A958C7}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
